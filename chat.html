@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LAN Chat Simulation</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .fira-code { font-family: 'Fira Code', monospace; }
+  </style>
+</head>
+<body class="bg-gray-900 text-white flex flex-col h-screen p-4">
+
+  <div class="max-w-7xl w-full mx-auto flex-1 flex flex-col md:flex-row gap-4">
+    <!-- Left Panel: Chat Application -->
+    <div class="md:w-1/2 lg:w-3/5 flex flex-col bg-gray-800 rounded-lg shadow-lg">
+      <div class="p-4 border-b border-gray-700">
+        <h1 class="text-xl font-bold text-cyan-400">LAN Chat Simulation</h1>
+        <p class="text-xs text-gray-400">Your User ID: <span id="userId" class="font-semibold text-yellow-400"></span></p>
+        <p class="text-xs text-gray-400">Your IP: <span id="userIp" class="font-semibold text-green-400"></span> | Your MAC: <span id="userMac" class="font-semibold text-purple-400"></span></p>
+      </div>
+      <div id="chat-box" class="flex-1 p-4 overflow-y-auto space-y-4"></div>
+      <div class="p-4 border-t border-gray-700">
+        <form id="message-form" class="flex gap-2">
+          <input type="text" id="message-input" class="flex-1 bg-gray-700 border border-gray-600 rounded-md px-4 py-2 focus:outline-none focus:ring-2 focus:ring-cyan-500 text-white placeholder-gray-500" placeholder="Type a message..." autocomplete="off">
+          <button type="submit" class="bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-4 rounded-md transition duration-300">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Right Panel: Network Log -->
+    <div class="md:w-1/2 lg:w-2/5 flex flex-col bg-black rounded-lg shadow-lg">
+      <div class="p-4 border-b border-gray-700">
+        <h2 class="text-xl font-bold text-yellow-400 flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/></svg>
+          <span>Network Log</span>
+        </h2>
+        <p class="text-xs text-gray-400">Observing traffic on subnet 192.168.1.0/24</p>
+      </div>
+      <div id="network-log" class="flex-1 p-4 overflow-y-auto text-xs fira-code space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- Firebase and App Logic -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-analytics.js";
+
+    // --- CONFIGURATION (your Firebase project) ---
+    const firebaseConfig = {
+      apiKey: "AIzaSyCY1DeRwtGD1pq3vhe_6N3xFKK7V8vYcwQ",
+      authDomain: "lan-chat-simulation.firebaseapp.com",
+      projectId: "lan-chat-simulation",
+      storageBucket: "lan-chat-simulation.firebasestorage.app",
+      messagingSenderId: "860948906777",
+      appId: "1:860948906777:web:4c6808d2738b0ec1583b88",
+      measurementId: "G-4F67CFMDG9"
+    };
+
+    // --- INITIALIZE FIREBASE ---
+    const app = initializeApp(firebaseConfig);
+    const analytics = getAnalytics(app);
+    const db = getFirestore(app);
+
+    // --- UI ELEMENTS ---
+    const chatBox = document.getElementById('chat-box');
+    const networkLog = document.getElementById('network-log');
+    const messageForm = document.getElementById('message-form');
+    const messageInput = document.getElementById('message-input');
+
+    // --- SIMULATED NETWORK PROPERTIES ---
+    const generateUserId = () => `user-${Math.random().toString(36).substr(2, 4)}`;
+    const generateMAC = () => 'XX:XX:XX:XX:XX:XX'.replace(/X/g, () => "0123456789ABCDEF".charAt(Math.floor(Math.random() * 16)));
+    const generateIP = () => `192.168.1.${Math.floor(Math.random() * 253) + 2}`;
+    const BROADCAST_MAC = 'FF:FF:FF:FF:FF:FF';
+    const BROADCAST_IP = '192.168.1.255';
+    const CHAT_PORT = 4242;
+
+    const localUser = { id: generateUserId(), mac: generateMAC(), ip: generateIP() };
+
+    // --- INITIALIZATION ---
+    document.getElementById('userId').textContent = localUser.id;
+    document.getElementById('userIp').textContent = localUser.ip;
+    document.getElementById('userMac').textContent = localUser.mac;
+
+    const getTimestamp = () => new Date().toLocaleTimeString();
+
+    function logNetworkEvent(message, colorClass = 'text-gray-400') {
+      const logEntry = document.createElement('div');
+      logEntry.innerHTML = `<span class="text-gray-500">[${getTimestamp()}]</span> <span class="${colorClass}">${message}</span>`;
+      networkLog.appendChild(logEntry);
+      networkLog.scrollTop = networkLog.scrollHeight;
+    }
+
+    function displayChatMessage(msg) {
+      const messageDiv = document.createElement('div');
+      const isLocalUser = msg.sender.id === localUser.id;
+      messageDiv.className = `flex flex-col ${isLocalUser ? 'items-end' : 'items-start'}`;
+      const bubbleClass = isLocalUser ? 'bg-cyan-700 rounded-br-none' : 'bg-gray-700 rounded-bl-none';
+      messageDiv.innerHTML = `
+        <div class="px-4 py-2 rounded-lg max-w-xs lg:max-w-md ${bubbleClass}">
+          <div class="text-xs font-bold ${isLocalUser ? 'text-right text-cyan-300' : 'text-left text-yellow-300'}">
+            ${isLocalUser ? 'You' : msg.sender.id} (${msg.sender.ip})
+          </div>
+          <p class="text-sm">${msg.text}</p>
+        </div>
+      `;
+      chatBox.appendChild(messageDiv);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    // --- SIMULATED NETWORK BOOTUP ---
+    logNetworkEvent(`Device powering on... MAC Address: <span class="text-purple-400">${localUser.mac}</span>`, 'text-gray-500');
+    logNetworkEvent(`DHCPDISCOVER sent to ${BROADCAST_MAC} (Broadcast)`, 'text-blue-400');
+    logNetworkEvent(`DHCPOFFER received from 192.168.1.1 (Gateway)`, 'text-green-400');
+    logNetworkEvent(`DHCPREQUEST for IP ${localUser.ip} sent`, 'text-blue-400');
+    logNetworkEvent(`DHCPACK received. IP <span class="text-green-400">${localUser.ip}</span> assigned.`, 'text-green-400 font-bold');
+    logNetworkEvent(`User <span class="text-yellow-400">${localUser.id}</span> joined the network.`, 'text-cyan-300');
+
+    // --- FIREBASE EVENT HANDLING ---
+    const messagesRef = collection(db, "lan_chat_messages");
+    const q = query(messagesRef, orderBy("timestamp", "asc"));
+
+    onSnapshot(q, (snapshot) => {
+      snapshot.docChanges().forEach((change) => {
+        if (change.type === "added") {
+          const msg = change.doc.data();
+          displayChatMessage(msg);
+          if (msg.sender.id !== localUser.id) {
+            logNetworkEvent(`Broadcast packet received from <span class="text-green-400">${msg.sender.ip}</span>`, 'text-green-300');
+            logNetworkEvent(`L4: [TCP] Dest Port: <span class="text-yellow-300">${CHAT_PORT}</span> (Matched)`, 'text-gray-400');
+            logNetworkEvent(`L7: [APP] Data unpacked: "${msg.text}"`, 'text-gray-400');
+          }
+        }
+      });
+    });
+
+    // --- SEND MESSAGE ---
+    messageForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const messageText = messageInput.value;
+      if (messageText.trim() === '') return;
+      logNetworkEvent(`App preparing to send data: "${messageText}"`, 'text-cyan-300');
+      logNetworkEvent(`L7->L4: Encapsulating data into TCP segment.`, 'text-gray-400');
+      logNetworkEvent(`L4: [TCP] Src Port: <span class="text-yellow-300">${Math.floor(Math.random() * 5000) + 49152}</span>, Dest Port: <span class="text-yellow-300">${CHAT_PORT}</span>`, 'text-gray-400');
+      logNetworkEvent(`L4->L3: Encapsulating segment into IP packet.`, 'text-gray-400');
+      logNetworkEvent(`L3: [IP] Src: <span class="text-green-400">${localUser.ip}</span>, Dest: <span class="text-red-400">${BROADCAST_IP}</span> (Broadcast)`, 'text-gray-400');
+      logNetworkEvent(`L3->L2: Encapsulating packet into Ethernet frame.`, 'text-gray-400');
+      logNetworkEvent(`L2: [ETH] Src: <span class="text-purple-400">${localUser.mac}</span>, Dest: <span class="text-red-400">${BROADCAST_MAC}</span>`, 'text-gray-400');
+      logNetworkEvent(`Frame sent to physical layer for transmission.`, 'text-cyan-400 font-bold');
+      try {
+        await addDoc(messagesRef, {
+          text: messageText,
+          sender: localUser,
+          timestamp: serverTimestamp()
+        });
+        messageInput.value = '';
+      } catch (error) {
+        console.error("Error sending message: ", error);
+        logNetworkEvent(`ERROR: Could not send message. Check console.`, 'text-red-500');
+      }
+    });
+  </script>
+</body>
+</html>
